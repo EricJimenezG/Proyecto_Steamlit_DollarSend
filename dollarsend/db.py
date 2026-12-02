@@ -1,0 +1,620 @@
+"""Esquema SQLite, migraciones seguras y datos ficticios de DollarSend."""
+
+from pathlib import Path
+import sqlite3
+from typing import Optional, Union
+
+
+PROJECT_DIR = Path(__file__).resolve().parent
+DATA_DIR = PROJECT_DIR / "data"
+DB_PATH = DATA_DIR / "dollarsend.db"
+PathLike = Union[str, Path]
+
+
+def conectar(ruta: PathLike = DB_PATH) -> sqlite3.Connection:
+    """Abre SQLite con filas por nombre y llaves foráneas habilitadas."""
+    conexion = sqlite3.connect(str(ruta))
+    conexion.row_factory = sqlite3.Row
+    conexion.execute("PRAGMA foreign_keys = ON")
+    return conexion
+
+
+def _agregar_columna_si_falta(
+    conexion: sqlite3.Connection,
+    tabla: str,
+    columna: str,
+    definicion: str,
+) -> None:
+    """Agrega una columna solo si PRAGMA table_info confirma que no existe."""
+    columnas = {
+        fila["name"] for fila in conexion.execute(f"PRAGMA table_info({tabla})")
+    }
+    if columna not in columnas:
+        conexion.execute(f"ALTER TABLE {tabla} ADD COLUMN {columna} {definicion}")
+
+
+def _crear_esquema(conexion: sqlite3.Connection) -> None:
+    """Crea las tablas CRM conservadas y las entidades propias de DollarSend."""
+    conexion.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS canales_captacion (
+            id_canal INTEGER PRIMARY KEY AUTOINCREMENT,
+            nombre TEXT NOT NULL UNIQUE,
+            tipo TEXT NOT NULL CHECK (
+                tipo IN ('digital', 'presencial', 'referido', 'telefonico')
+            ),
+            activo INTEGER NOT NULL DEFAULT 1 CHECK (activo IN (0, 1))
+        );
+
+        CREATE TABLE IF NOT EXISTS campanas (
+            id_campana INTEGER PRIMARY KEY AUTOINCREMENT,
+            nombre TEXT NOT NULL,
+            id_canal INTEGER NOT NULL,
+            fecha_inicio TEXT NOT NULL,
+            fecha_fin TEXT,
+            presupuesto NUMERIC NOT NULL DEFAULT 0,
+            objetivo TEXT,
+            FOREIGN KEY (id_canal) REFERENCES canales_captacion(id_canal),
+            CHECK (fecha_fin IS NULL OR fecha_fin >= fecha_inicio)
+        );
+
+        CREATE TABLE IF NOT EXISTS empleados (
+            id_empleado INTEGER PRIMARY KEY AUTOINCREMENT,
+            nombre TEXT NOT NULL,
+            apellidos TEXT NOT NULL,
+            correo TEXT NOT NULL UNIQUE,
+            telefono TEXT,
+            puesto TEXT NOT NULL,
+            activo INTEGER NOT NULL DEFAULT 1 CHECK (activo IN (0, 1))
+        );
+
+        CREATE TABLE IF NOT EXISTS prospectos (
+            id_prospecto INTEGER PRIMARY KEY AUTOINCREMENT,
+            nombre TEXT NOT NULL,
+            apellidos TEXT NOT NULL,
+            correo TEXT,
+            telefono TEXT,
+            empresa TEXT,
+            id_canal INTEGER NOT NULL,
+            id_campana INTEGER,
+            id_empleado INTEGER,
+            estatus TEXT NOT NULL DEFAULT 'nuevo' CHECK (
+                estatus IN (
+                    'nuevo', 'contactado', 'interesado',
+                    'negociacion', 'convertido', 'descartado'
+                )
+            ),
+            fecha_registro TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (id_canal) REFERENCES canales_captacion(id_canal),
+            FOREIGN KEY (id_campana) REFERENCES campanas(id_campana)
+                ON DELETE SET NULL,
+            FOREIGN KEY (id_empleado) REFERENCES empleados(id_empleado)
+                ON DELETE SET NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS seguimientos (
+            id_seguimiento INTEGER PRIMARY KEY AUTOINCREMENT,
+            id_prospecto INTEGER NOT NULL,
+            id_empleado INTEGER NOT NULL,
+            tipo_contacto TEXT NOT NULL CHECK (
+                tipo_contacto IN ('llamada', 'correo', 'whatsapp', 'reunion', 'visita')
+            ),
+            fecha_contacto TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            resultado TEXT,
+            notas TEXT,
+            proximo_contacto TEXT,
+            FOREIGN KEY (id_prospecto) REFERENCES prospectos(id_prospecto)
+                ON DELETE CASCADE,
+            FOREIGN KEY (id_empleado) REFERENCES empleados(id_empleado)
+        );
+
+        -- Se conserva como registro de conversión del CRM previo.
+        CREATE TABLE IF NOT EXISTS clientes (
+            id_cliente INTEGER PRIMARY KEY AUTOINCREMENT,
+            id_prospecto INTEGER NOT NULL UNIQUE,
+            fecha_conversion TEXT NOT NULL,
+            tipo_cliente TEXT NOT NULL DEFAULT 'persona'
+                CHECK (tipo_cliente IN ('persona', 'empresa')),
+            rfc TEXT,
+            monto_primer_compra NUMERIC,
+            activo INTEGER NOT NULL DEFAULT 1 CHECK (activo IN (0, 1)),
+            FOREIGN KEY (id_prospecto) REFERENCES prospectos(id_prospecto)
+        );
+
+        CREATE TABLE IF NOT EXISTS agencias (
+            id_agencia INTEGER PRIMARY KEY AUTOINCREMENT,
+            id_cliente INTEGER UNIQUE,
+            nombre TEXT NOT NULL UNIQUE,
+            direccion TEXT NOT NULL,
+            ciudad TEXT NOT NULL,
+            estado TEXT NOT NULL,
+            pais TEXT NOT NULL DEFAULT 'Estados Unidos',
+            latitud REAL,
+            longitud REAL,
+            tamano TEXT NOT NULL CHECK (
+                tamano IN ('pequeña', 'mediana', 'grande')
+            ),
+            fecha_alta TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            activo INTEGER NOT NULL DEFAULT 1 CHECK (activo IN (0, 1)),
+            FOREIGN KEY (id_cliente) REFERENCES clientes(id_cliente)
+                ON DELETE SET NULL,
+            CHECK (latitud IS NULL OR latitud BETWEEN -90 AND 90),
+            CHECK (longitud IS NULL OR longitud BETWEEN -180 AND 180)
+        );
+
+        CREATE TABLE IF NOT EXISTS envios (
+            id_envio INTEGER PRIMARY KEY AUTOINCREMENT,
+            folio TEXT NOT NULL UNIQUE,
+            id_agencia INTEGER NOT NULL,
+            origen_eeuu TEXT NOT NULL,
+            pais_destino TEXT NOT NULL,
+            moneda_destino TEXT NOT NULL,
+            monto_usd NUMERIC NOT NULL CHECK (monto_usd > 0),
+            tipo_cambio NUMERIC NOT NULL CHECK (tipo_cambio > 0),
+            monto_destino NUMERIC NOT NULL CHECK (monto_destino >= 0),
+            comision NUMERIC NOT NULL DEFAULT 0 CHECK (
+                comision >= 0 AND comision <= monto_usd
+            ),
+            fecha_envio TEXT NOT NULL,
+            fecha_entrega_estimada TEXT,
+            estatus TEXT NOT NULL DEFAULT 'pendiente' CHECK (
+                estatus IN ('pendiente', 'entregado', 'cancelado')
+            ),
+            FOREIGN KEY (id_agencia) REFERENCES agencias(id_agencia)
+                ON DELETE RESTRICT
+        );
+
+        CREATE TABLE IF NOT EXISTS log_api (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            api TEXT NOT NULL,
+            fecha TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            estado TEXT NOT NULL CHECK (estado IN ('correcto', 'error')),
+            detalle TEXT
+        );
+
+        """
+    )
+
+    # Estas comprobaciones permiten actualizar una base anterior sin duplicar
+    # columnas ni fallar al ejecutar de nuevo la inicialización.
+    columnas_agencia = (
+        ("direccion", "TEXT"),
+        ("latitud", "REAL"),
+        ("longitud", "REAL"),
+        (
+            "tamano",
+            "TEXT CHECK (tamano IS NULL OR tamano IN ('pequeña', 'mediana', 'grande'))",
+        ),
+    )
+    for columna, definicion in columnas_agencia:
+        _agregar_columna_si_falta(conexion, "agencias", columna, definicion)
+
+    columnas_envio = (
+        ("id_agencia", "INTEGER REFERENCES agencias(id_agencia)"),
+        ("origen_eeuu", "TEXT"),
+        ("pais_destino", "TEXT"),
+        ("moneda_destino", "TEXT"),
+        ("monto_usd", "NUMERIC"),
+        ("tipo_cambio", "NUMERIC"),
+        ("monto_destino", "NUMERIC"),
+        ("comision", "NUMERIC NOT NULL DEFAULT 0"),
+        ("fecha_envio", "TEXT"),
+        ("fecha_entrega_estimada", "TEXT"),
+    )
+    for columna, definicion in columnas_envio:
+        _agregar_columna_si_falta(conexion, "envios", columna, definicion)
+
+    conexion.executescript(
+        """
+        CREATE INDEX IF NOT EXISTS idx_prospectos_estatus
+            ON prospectos(estatus);
+        CREATE INDEX IF NOT EXISTS idx_prospectos_campana
+            ON prospectos(id_campana);
+        CREATE INDEX IF NOT EXISTS idx_seguimientos_fecha
+            ON seguimientos(fecha_contacto);
+        CREATE INDEX IF NOT EXISTS idx_envios_agencia_fecha
+            ON envios(id_agencia, fecha_envio);
+        CREATE INDEX IF NOT EXISTS idx_envios_corredor
+            ON envios(pais_destino, moneda_destino);
+        CREATE INDEX IF NOT EXISTS idx_log_api_fecha
+            ON log_api(fecha);
+        """
+    )
+
+
+def _obtener_o_crear_prospecto(
+    conexion: sqlite3.Connection,
+    empresa: str,
+    id_canal: int,
+) -> int:
+    fila = conexion.execute(
+        "SELECT id_prospecto FROM prospectos WHERE empresa = ? LIMIT 1",
+        (empresa,),
+    ).fetchone()
+    if fila:
+        return int(fila["id_prospecto"])
+
+    cursor = conexion.execute(
+        """
+        INSERT INTO prospectos (
+            nombre, apellidos, empresa, id_canal, estatus
+        ) VALUES (?, ?, ?, ?, 'convertido')
+        """,
+        ("Contacto ficticio", "DollarSend", empresa, id_canal),
+    )
+    return int(cursor.lastrowid)
+
+
+def _sembrar_datos_ejemplo(conexion: sqlite3.Connection) -> None:
+    """Inserta filas deterministas e idempotentes, sin datos personales reales."""
+    conexion.execute(
+        """
+        INSERT OR IGNORE INTO canales_captacion (nombre, tipo)
+        VALUES ('Prospeccion academica', 'referido')
+        """
+    )
+    id_canal = int(
+        conexion.execute(
+            "SELECT id_canal FROM canales_captacion "
+            "WHERE nombre = 'Prospeccion academica'"
+        ).fetchone()["id_canal"]
+    )
+
+    agencias = (
+        (
+            "Agencia Ficticia Sol",
+            "Centro de Houston",
+            "Houston",
+            "Texas",
+            29.7604,
+            -95.3698,
+            "mediana",
+        ),
+        (
+            "Agencia Ficticia Horizonte",
+            "Centro de Los Angeles",
+            "Los Angeles",
+            "California",
+            34.0522,
+            -118.2437,
+            "grande",
+        ),
+        (
+            "Agencia Ficticia Estrella",
+            "Centro de Chicago",
+            "Chicago",
+            "Illinois",
+            41.8781,
+            -87.6298,
+            "pequeña",
+        ),
+        (
+            "Agencia Ficticia Camino",
+            "Centro de Phoenix",
+            "Phoenix",
+            "Arizona",
+            33.4484,
+            -112.0740,
+            "mediana",
+        ),
+        (
+            "Agencia Ficticia Palma",
+            "Centro de Miami",
+            "Miami",
+            "Florida",
+            25.7617,
+            -80.1918,
+            "grande",
+        ),
+    )
+
+    for nombre, direccion, ciudad, estado, latitud, longitud, tamano in agencias:
+        id_prospecto = _obtener_o_crear_prospecto(conexion, nombre, id_canal)
+        cliente = conexion.execute(
+            "SELECT id_cliente FROM clientes WHERE id_prospecto = ?",
+            (id_prospecto,),
+        ).fetchone()
+        if cliente is None:
+            cursor = conexion.execute(
+                """
+                INSERT INTO clientes (id_prospecto, fecha_conversion, tipo_cliente)
+                VALUES (?, '2026-11-20', 'empresa')
+                """,
+                (id_prospecto,),
+            )
+            id_cliente: Optional[int] = int(cursor.lastrowid)
+        else:
+            id_cliente = int(cliente["id_cliente"])
+
+        conexion.execute(
+            """
+            INSERT OR IGNORE INTO agencias (
+                id_cliente, nombre, direccion, ciudad, estado,
+                pais, latitud, longitud, tamano
+            ) VALUES (?, ?, ?, ?, ?, 'Estados Unidos', ?, ?, ?)
+            """,
+            (
+                id_cliente,
+                nombre,
+                direccion,
+                ciudad,
+                estado,
+                latitud,
+                longitud,
+                tamano,
+            ),
+        )
+
+    # Tasas ficticias para demostrar cálculos; no son cotizaciones vigentes.
+    envios = (
+        (
+            "DS-0001", "Houston, Texas", "Mexico", "MXN",
+            180, 17.8, 3115.18, 4.99, "2026-11-20", "2026-11-24",
+            "entregado", "Agencia Ficticia Sol",
+        ),
+        (
+            "DS-0002", "Houston, Texas", "Guatemala", "GTQ",
+            240, 7.65, 1790.18, 5.99, "2026-11-21", "2026-11-25",
+            "entregado", "Agencia Ficticia Sol",
+        ),
+        (
+            "DS-0003", "Los Angeles, California", "El Salvador", "USD",
+            125, 1.0, 120.00, 5.00, "2026-11-22", "2026-11-26",
+            "entregado", "Agencia Ficticia Horizonte",
+        ),
+        (
+            "DS-0004", "Los Angeles, California", "Mexico", "MXN",
+            320, 17.8, 5589.38, 5.99, "2026-11-23", "2026-11-27",
+            "entregado", "Agencia Ficticia Horizonte",
+        ),
+        (
+            "DS-0005", "Chicago, Illinois", "Colombia", "COP",
+            210, 4050.0, 830250.00, 5.00, "2026-11-24", "2026-11-30",
+            "pendiente", "Agencia Ficticia Estrella",
+        ),
+        (
+            "DS-0006", "Phoenix, Arizona", "Honduras", "HNL",
+            160, 26.2, 4047.90, 5.50, "2026-11-24", "2026-11-30",
+            "pendiente", "Agencia Ficticia Camino",
+        ),
+        (
+            "DS-0007", "Miami, Florida", "Republica Dominicana", "DOP",
+            275, 62.1, 16735.95, 5.50, "2026-11-25", "2026-12-01",
+            "pendiente", "Agencia Ficticia Palma",
+        ),
+        (
+            "DS-0008", "Houston, Texas", "Mexico", "MXN",
+            90, 17.8, 1513.00, 5.00, "2026-11-26", "2026-12-01",
+            "pendiente", "Agencia Ficticia Sol",
+        ),
+        (
+            "DS-0009", "Miami, Florida", "Guatemala", "GTQ",
+            400, 7.65, 3014.10, 6.00, "2026-11-27", "2026-12-02",
+            "pendiente", "Agencia Ficticia Palma",
+        ),
+        (
+            "DS-0010", "Chicago, Illinois", "Colombia", "COP",
+            135, 4050.0, 526500.00, 5.00, "2026-11-28", "2026-12-03",
+            "pendiente", "Agencia Ficticia Estrella",
+        ),
+    )
+
+    for envio in envios:
+        (
+            folio,
+            origen,
+            pais_destino,
+            moneda,
+            monto_usd,
+            tipo_cambio,
+            monto_destino,
+            comision,
+            fecha_envio,
+            entrega,
+            estatus,
+            nombre_agencia,
+        ) = envio
+        id_agencia = conexion.execute(
+            "SELECT id_agencia FROM agencias WHERE nombre = ?",
+            (nombre_agencia,),
+        ).fetchone()["id_agencia"]
+        conexion.execute(
+            """
+            INSERT OR IGNORE INTO envios (
+                folio, id_agencia, origen_eeuu, pais_destino, moneda_destino,
+                monto_usd, tipo_cambio, monto_destino, comision,
+                fecha_envio, fecha_entrega_estimada, estatus
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                folio,
+                id_agencia,
+                origen,
+                pais_destino,
+                moneda,
+                monto_usd,
+                tipo_cambio,
+                monto_destino,
+                comision,
+                fecha_envio,
+                entrega,
+                estatus,
+            ),
+        )
+
+
+def registrar_llamada_api(
+    conexion: sqlite3.Connection,
+    api: str,
+    estado: str,
+    detalle: Optional[str] = None,
+) -> None:
+    """Registra el resultado de una llamada; estado debe ser correcto o error."""
+    if estado not in {"correcto", "error"}:
+        raise ValueError("El estado de API debe ser 'correcto' o 'error'.")
+    conexion.execute(
+        "INSERT INTO log_api (api, estado, detalle) VALUES (?, ?, ?)",
+        (api, estado, detalle),
+    )
+
+
+def listar_agencias(solo_activas: bool = True) -> list[sqlite3.Row]:
+    """Consulta agencias para alimentar tablas y mapas."""
+    conexion = conectar()
+    try:
+        condicion = "WHERE activo = 1" if solo_activas else ""
+        return conexion.execute(
+            f"""
+            SELECT id_agencia, nombre, direccion, ciudad, estado, pais,
+                   latitud, longitud, tamano, activo, fecha_alta
+            FROM agencias
+            {condicion}
+            ORDER BY nombre
+            """
+        ).fetchall()
+    finally:
+        conexion.close()
+
+
+def obtener_agencia(id_agencia: int) -> Optional[sqlite3.Row]:
+    """Obtiene una agencia por identificador."""
+    conexion = conectar()
+    try:
+        return conexion.execute(
+            "SELECT * FROM agencias WHERE id_agencia = ?",
+            (id_agencia,),
+        ).fetchone()
+    finally:
+        conexion.close()
+
+
+def crear_agencia(
+    nombre: str,
+    direccion: str,
+    ciudad: str,
+    estado: str,
+    tamano: str,
+    latitud: Optional[float] = None,
+    longitud: Optional[float] = None,
+) -> int:
+    """Crea una agencia ficticia o real con datos validados."""
+    if not nombre.strip() or not direccion.strip():
+        raise ValueError("Nombre y dirección son obligatorios.")
+    if tamano not in {"pequeña", "mediana", "grande"}:
+        raise ValueError("Tamaño no válido.")
+    if (latitud is None) != (longitud is None):
+        raise ValueError("Debes proporcionar latitud y longitud juntas.")
+
+    conexion = conectar()
+    try:
+        cursor = conexion.execute(
+            """
+            INSERT INTO agencias (
+                nombre, direccion, ciudad, estado, pais,
+                latitud, longitud, tamano
+            ) VALUES (?, ?, ?, ?, 'Estados Unidos', ?, ?, ?)
+            """,
+            (
+                nombre.strip(),
+                direccion.strip(),
+                ciudad.strip(),
+                estado.strip(),
+                latitud,
+                longitud,
+                tamano,
+            ),
+        )
+        conexion.commit()
+        return int(cursor.lastrowid)
+    finally:
+        conexion.close()
+
+
+def actualizar_agencia(
+    id_agencia: int,
+    nombre: str,
+    direccion: str,
+    ciudad: str,
+    estado: str,
+    tamano: str,
+    latitud: Optional[float],
+    longitud: Optional[float],
+    activo: int = 1,
+) -> None:
+    """Actualiza todos los campos editables de una agencia."""
+    if tamano not in {"pequeña", "mediana", "grande"}:
+        raise ValueError("Tamaño no válido.")
+    conexion = conectar()
+    try:
+        conexion.execute(
+            """
+            UPDATE agencias
+            SET nombre = ?, direccion = ?, ciudad = ?, estado = ?,
+                latitud = ?, longitud = ?, tamano = ?, activo = ?
+            WHERE id_agencia = ?
+            """,
+            (
+                nombre.strip(),
+                direccion.strip(),
+                ciudad.strip(),
+                estado.strip(),
+                latitud,
+                longitud,
+                tamano,
+                activo,
+                id_agencia,
+            ),
+        )
+        conexion.commit()
+    finally:
+        conexion.close()
+
+
+def eliminar_agencia(id_agencia: int) -> str:
+    """Elimina físicamente si no tiene envíos; conserva historia si sí los tiene."""
+    conexion = conectar()
+    try:
+        tiene_envios = conexion.execute(
+            "SELECT 1 FROM envios WHERE id_agencia = ? LIMIT 1",
+            (id_agencia,),
+        ).fetchone()
+        if tiene_envios:
+            conexion.execute(
+                "UPDATE agencias SET activo = 0 WHERE id_agencia = ?",
+                (id_agencia,),
+            )
+            conexion.commit()
+            return "La agencia tiene envíos; fue dada de baja."
+
+        conexion.execute(
+            "DELETE FROM agencias WHERE id_agencia = ?",
+            (id_agencia,),
+        )
+        conexion.commit()
+        return "Agencia eliminada físicamente."
+    finally:
+        conexion.close()
+
+
+def inicializar_bd(
+    ruta: PathLike = DB_PATH,
+    incluir_datos_ejemplo: bool = True,
+) -> Path:
+    """Crea o actualiza el esquema, y opcionalmente carga datos repetibles."""
+    ruta = Path(ruta)
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+
+    conexion = conectar(ruta)
+    try:
+        with conexion:
+            _crear_esquema(conexion)
+            if incluir_datos_ejemplo:
+                _sembrar_datos_ejemplo(conexion)
+    finally:
+        conexion.close()
+
+    return ruta
+
+
+if __name__ == "__main__":
+    print(f"Base DollarSend lista: {inicializar_bd()}")
