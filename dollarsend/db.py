@@ -596,6 +596,144 @@ def eliminar_agencia(id_agencia: int) -> str:
         conexion.close()
 
 
+def crear_envio(
+    folio: str,
+    id_agencia: int,
+    origen_eeuu: str,
+    pais_destino: str,
+    moneda_destino: str,
+    monto_usd: float,
+    tipo_cambio: float,
+    monto_destino: float,
+    comision: float,
+    fecha_envio: str,
+    fecha_entrega_estimada: Optional[str],
+    estatus: str = "pendiente",
+) -> int:
+    """Registra un envío validando la agencia y los valores de cotización."""
+    if monto_usd <= 0 or tipo_cambio <= 0:
+        raise ValueError("Monto y tipo de cambio deben ser positivos.")
+    if comision < 0 or comision > monto_usd:
+        raise ValueError("La comisión debe estar entre cero y el monto.")
+    if estatus not in {"pendiente", "entregado", "cancelado"}:
+        raise ValueError("Estado de envío no válido.")
+
+    conexion = conectar()
+    try:
+        existe = conexion.execute(
+            "SELECT 1 FROM agencias WHERE id_agencia = ?",
+            (id_agencia,),
+        ).fetchone()
+        if not existe:
+            raise ValueError("La agencia seleccionada no existe.")
+
+        cursor = conexion.execute(
+            """
+            INSERT INTO envios (
+                folio, id_agencia, origen_eeuu, pais_destino,
+                moneda_destino, monto_usd, tipo_cambio, monto_destino,
+                comision, fecha_envio, fecha_entrega_estimada, estatus
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                folio.strip(),
+                id_agencia,
+                origen_eeuu.strip(),
+                pais_destino,
+                moneda_destino,
+                round(monto_usd, 2),
+                round(tipo_cambio, 8),
+                round(monto_destino, 2),
+                round(comision, 2),
+                fecha_envio,
+                fecha_entrega_estimada,
+                estatus,
+            ),
+        )
+        conexion.commit()
+        return int(cursor.lastrowid)
+    finally:
+        conexion.close()
+
+
+def actualizar_estado_envio(id_envio: int, estatus: str) -> None:
+    """Actualiza el estado operativo de un envío."""
+    if estatus not in {"pendiente", "entregado", "cancelado"}:
+        raise ValueError("Estado de envío no válido.")
+    conexion = conectar()
+    try:
+        conexion.execute(
+            "UPDATE envios SET estatus = ? WHERE id_envio = ?",
+            (estatus, id_envio),
+        )
+        conexion.commit()
+    finally:
+        conexion.close()
+
+
+def listar_envios() -> list[sqlite3.Row]:
+    """Consulta envíos con el nombre de la agencia para reportes."""
+    conexion = conectar()
+    try:
+        return conexion.execute(
+            """
+            SELECT e.*, a.nombre AS agencia
+            FROM envios e
+            JOIN agencias a ON a.id_agencia = e.id_agencia
+            ORDER BY e.fecha_envio DESC, e.id_envio DESC
+            """
+        ).fetchall()
+    finally:
+        conexion.close()
+
+
+def estadisticas_envios() -> dict:
+    """Resume volumen, comisión y número de envíos por estado."""
+    conexion = conectar()
+    try:
+        general = conexion.execute(
+            """
+            SELECT COUNT(*) AS cantidad,
+                   COALESCE(SUM(monto_usd), 0) AS monto,
+                   COALESCE(SUM(comision), 0) AS comisiones
+            FROM envios
+            WHERE estatus != 'cancelado'
+            """
+        ).fetchone()
+        por_agencia = conexion.execute(
+            """
+            SELECT a.nombre AS agencia,
+                   COUNT(e.id_envio) AS envios,
+                   COALESCE(SUM(e.monto_usd), 0) AS monto_usd
+            FROM agencias a
+            LEFT JOIN envios e
+              ON e.id_agencia = a.id_agencia
+             AND e.estatus != 'cancelado'
+            GROUP BY a.id_agencia, a.nombre
+            ORDER BY monto_usd DESC
+            """
+        ).fetchall()
+        por_corredor = conexion.execute(
+            """
+            SELECT pais_destino,
+                   moneda_destino,
+                   COUNT(*) AS envios,
+                   COALESCE(SUM(monto_usd), 0) AS monto_usd
+            FROM envios
+            WHERE estatus != 'cancelado'
+            GROUP BY pais_destino, moneda_destino
+            ORDER BY monto_usd DESC
+            """
+        ).fetchall()
+        return {
+            "general": dict(general),
+            "por_agencia": [dict(fila) for fila in por_agencia],
+            "por_corredor": [dict(fila) for fila in por_corredor],
+        }
+    finally:
+        conexion.close()
+
+
 def inicializar_bd(
     ruta: PathLike = DB_PATH,
     incluir_datos_ejemplo: bool = True,
