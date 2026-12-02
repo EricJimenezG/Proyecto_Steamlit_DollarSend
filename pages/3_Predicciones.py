@@ -23,6 +23,10 @@ st.caption(
     "Clasificación académica del potencial de una agencia con "
     "regresión logística."
 )
+st.caption(
+    "Incluye 90 agencias de demostración con datos sintéticos; "
+    "sus resultados no representan predicciones de mercado."
+)
 
 datos = preparar_datos()
 

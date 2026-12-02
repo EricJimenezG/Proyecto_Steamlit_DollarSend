@@ -1,6 +1,8 @@
 """Esquema SQLite, migraciones seguras y datos ficticios de DollarSend."""
 
+from datetime import date, timedelta
 from pathlib import Path
+import random
 import sqlite3
 from typing import Optional, Union
 
@@ -243,6 +245,140 @@ def _obtener_o_crear_prospecto(
         ("Contacto ficticio", "DollarSend", empresa, id_canal),
     )
     return int(cursor.lastrowid)
+
+
+def _sembrar_agencias_demo(
+    conexion: sqlite3.Connection,
+    id_canal: int,
+) -> None:
+    """Agrega agencias y envíos sintéticos para ampliar el conjunto académico."""
+    if conexion.execute(
+        "SELECT 1 FROM agencias WHERE nombre = 'Agencia Demo 011'"
+    ).fetchone():
+        return
+
+    generador = random.Random(2026)
+    ciudades = (
+        ("Houston", "Texas", 29.7604, -95.3698),
+        ("Los Angeles", "California", 34.0522, -118.2437),
+        ("Chicago", "Illinois", 41.8781, -87.6298),
+        ("Phoenix", "Arizona", 33.4484, -112.0740),
+        ("Miami", "Florida", 25.7617, -80.1918),
+        ("Dallas", "Texas", 32.7767, -96.7970),
+        ("Atlanta", "Georgia", 33.7490, -84.3880),
+        ("New York", "New York", 40.7128, -74.0060),
+        ("Denver", "Colorado", 39.7392, -104.9903),
+        ("Orlando", "Florida", 28.5383, -81.3792),
+        ("Lafayette", "Louisiana", 30.2241, -92.0198),
+        ("San Francisco", "California", 37.7749, -122.4194),
+        ("Seattle", "Washington", 47.6062, -122.3321),
+        ("Boston", "Massachusetts", 42.3601, -71.0589),
+        ("San Diego", "California", 32.7157, -117.1611),
+        ("Austin", "Texas", 30.2672, -97.7431),
+        ("San Antonio", "Texas", 29.4241, -98.4936),
+        ("Las Vegas", "Nevada", 36.1699, -115.1398),
+        ("Tampa", "Florida", 27.9506, -82.4572),
+        ("Charlotte", "North Carolina", 35.2271, -80.8431),
+    )
+    destinos = (
+        ("Mexico", "MXN", 19.645526),
+        ("Guatemala", "GTQ", 7.653669),
+        ("El Salvador", "USD", 1.0),
+        ("Honduras", "HNL", 26.915914),
+        ("Colombia", "COP", 3511.605373),
+        ("Republica Dominicana", "DOP", 60.522289),
+    )
+    fecha_base = date(2025, 1, 1)
+
+    for numero in range(11, 101):
+        ciudad, estado, centro_latitud, centro_longitud = generador.choice(
+            ciudades
+        )
+        nombre = f"Agencia Demo {numero:03d}"
+        id_prospecto = _obtener_o_crear_prospecto(
+            conexion,
+            nombre,
+            id_canal,
+        )
+        cliente = conexion.execute(
+            "SELECT id_cliente FROM clientes WHERE id_prospecto = ?",
+            (id_prospecto,),
+        ).fetchone()
+        if cliente is None:
+            cursor = conexion.execute(
+                """
+                INSERT INTO clientes (id_prospecto, fecha_conversion, tipo_cliente)
+                VALUES (?, '2026-11-20', 'empresa')
+                """,
+                (id_prospecto,),
+            )
+            id_cliente = int(cursor.lastrowid)
+        else:
+            id_cliente = int(cliente["id_cliente"])
+
+        latitud = centro_latitud + generador.uniform(-0.15, 0.15)
+        longitud = centro_longitud + generador.uniform(-0.15, 0.15)
+        tamano = generador.choice(("pequeña", "mediana", "grande"))
+        conexion.execute(
+            """
+            INSERT OR IGNORE INTO agencias (
+                id_cliente, nombre, direccion, ciudad, estado,
+                pais, latitud, longitud, tamano
+            ) VALUES (?, ?, ?, ?, ?, 'Estados Unidos', ?, ?, ?)
+            """,
+            (
+                id_cliente,
+                nombre,
+                f"Ubicacion simulada {numero:03d}",
+                ciudad,
+                estado,
+                latitud,
+                longitud,
+                tamano,
+            ),
+        )
+        id_agencia = int(
+            conexion.execute(
+                "SELECT id_agencia FROM agencias WHERE nombre = ?",
+                (nombre,),
+            ).fetchone()["id_agencia"]
+        )
+
+        for envio_numero in range(1, generador.randint(6, 16) + 1):
+            pais, moneda, tipo_cambio = generador.choice(destinos)
+            monto_usd = round(generador.uniform(40.0, 600.0), 2)
+            comision = round(monto_usd * generador.uniform(0.01, 0.05), 2)
+            fecha_envio = fecha_base + timedelta(
+                days=generador.randint(0, 700)
+            )
+            entrega = fecha_envio + timedelta(days=generador.randint(2, 8))
+            estado_envio = (
+                "cancelado" if generador.random() < 0.08
+                else generador.choice(("pendiente", "entregado"))
+            )
+            conexion.execute(
+                """
+                INSERT OR IGNORE INTO envios (
+                    folio, id_agencia, origen_eeuu, pais_destino,
+                    moneda_destino, monto_usd, tipo_cambio, monto_destino,
+                    comision, fecha_envio, fecha_entrega_estimada, estatus
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    f"DEMO-{numero:03d}-{envio_numero:02d}",
+                    id_agencia,
+                    f"{ciudad}, {estado}",
+                    pais,
+                    moneda,
+                    monto_usd,
+                    tipo_cambio,
+                    round((monto_usd - comision) * tipo_cambio, 2),
+                    comision,
+                    fecha_envio.isoformat(),
+                    entrega.isoformat(),
+                    estado_envio,
+                ),
+            )
 
 
 def _sembrar_datos_ejemplo(conexion: sqlite3.Connection) -> None:
@@ -511,6 +647,8 @@ def _sembrar_datos_ejemplo(conexion: sqlite3.Connection) -> None:
                 estatus,
             ),
         )
+
+    _sembrar_agencias_demo(conexion, id_canal)
 
 
 def registrar_llamada_api(

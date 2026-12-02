@@ -15,11 +15,10 @@ Desde la carpeta del proyecto:
 
 ```powershell
 python -m venv venv
-venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+.\venv\Scripts\python.exe -m pip install -r requirements.txt
 Copy-Item .streamlit\secrets.toml.example .streamlit\secrets.toml
-python -m dollarsend.db
-python -m streamlit run app.py
+.\venv\Scripts\python.exe -m dollarsend.db
+.\venv\Scripts\python.exe -m streamlit run app.py
 ```
 
 Abre `http://localhost:8501`. En `.streamlit/secrets.toml`, reemplaza el
@@ -30,6 +29,21 @@ NOMINATIM_USER_AGENT = "DollarSend-Academico/1.0 (tu-correo@ejemplo.edu)"
 ```
 
 No publiques ni comprimas `secrets.toml`.
+
+### Solución de problemas
+
+Si aparece `ModuleNotFoundError: No module named 'folium'`, instala las
+dependencias en el mismo entorno de Python con el que ejecutas Streamlit:
+
+```powershell
+.\venv\Scripts\python.exe -m pip install -r requirements.txt
+.\venv\Scripts\python.exe -m streamlit run app.py
+```
+
+Estos comandos usan el Python del entorno virtual directamente, sin ejecutar
+`Activate.ps1` ni cambiar la política de ejecución de PowerShell. Si aún no
+creaste el entorno virtual, ejecuta primero `python -m venv venv`.
+`folium` y `streamlit-folium` ya están declarados en `requirements.txt`.
 
 ## Estructura
 
@@ -79,9 +93,11 @@ en `log_api`.
 
 ## Datos ficticios
 
-Las agencias y envíos son inventados y repetibles. Las tasas históricas
-mostradas no son cotizaciones vigentes. La aplicación no mueve dinero real,
-no usa bancos ni verifica identidades.
+La base incluye 90 agencias de demostración y sus envíos, generados de forma
+determinista para probar el modelo y las pantallas. Son datos sintéticos, no
+observaciones reales ni una validación de la capacidad predictiva. Las tasas
+históricas mostradas no son cotizaciones vigentes. La aplicación no mueve
+dinero real, no usa bancos ni verifica identidades.
 
 ## Prueba básica
 

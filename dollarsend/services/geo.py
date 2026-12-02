@@ -8,6 +8,7 @@ from typing import Optional
 
 import requests
 import streamlit as st
+from streamlit.errors import StreamlitSecretNotFoundError
 
 from dollarsend.db import conectar, registrar_llamada_api
 
@@ -23,11 +24,11 @@ def _obtener_user_agent() -> str:
     """Lee el User-Agent propio de secrets o usa un identificador académico."""
     try:
         configurado = st.secrets.get("NOMINATIM_USER_AGENT")
-        if configurado:
-            return str(configurado)
-    except Exception:
-        pass
-    return "DollarSend-Academico/1.0 (proyecto universitario)"
+    except StreamlitSecretNotFoundError:
+        configurado = None
+    return str(configurado) if configurado else (
+        "DollarSend-Academico/1.0 (proyecto universitario)"
+    )
 
 
 def _esperar_turno_nominatim() -> None:
