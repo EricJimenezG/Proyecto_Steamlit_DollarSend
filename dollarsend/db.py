@@ -306,6 +306,51 @@ def _sembrar_datos_ejemplo(conexion: sqlite3.Connection) -> None:
             -80.1918,
             "grande",
         ),
+        (
+            "Agencia Ficticia Aurora",
+            "Centro de Dallas",
+            "Dallas",
+            "Texas",
+            32.7767,
+            -96.7970,
+            "mediana",
+        ),
+        (
+            "Agencia Ficticia Roble",
+            "Centro de Atlanta",
+            "Atlanta",
+            "Georgia",
+            33.7490,
+            -84.3880,
+            "pequeña",
+        ),
+        (
+            "Agencia Ficticia Nube",
+            "Centro de Nueva York",
+            "Nueva York",
+            "Nueva York",
+            40.7128,
+            -74.0060,
+            "grande",
+        ),
+        (
+            "Agencia Ficticia Brisa",
+            "Centro de Denver",
+            "Denver",
+            "Colorado",
+            39.7392,
+            -104.9903,
+            "mediana",
+        ),
+        (
+            "Agencia Ficticia Laguna",
+            "Centro de Orlando",
+            "Orlando",
+            "Florida",
+            28.5383,
+            -81.3792,
+            "pequeña",
+        ),
     )
 
     for nombre, direccion, ciudad, estado, latitud, longitud, tamano in agencias:
@@ -396,6 +441,31 @@ def _sembrar_datos_ejemplo(conexion: sqlite3.Connection) -> None:
             "DS-0010", "Chicago, Illinois", "Colombia", "COP",
             135, 4050.0, 526500.00, 5.00, "2026-11-28", "2026-12-03",
             "pendiente", "Agencia Ficticia Estrella",
+        ),
+        (
+            "DS-0011", "Dallas, Texas", "Mexico", "MXN",
+            220, 19.645526, 3216.67, 5.99, "2026-11-29", "2026-12-04",
+            "entregado", "Agencia Ficticia Aurora",
+        ),
+        (
+            "DS-0012", "Atlanta, Georgia", "Guatemala", "GTQ",
+            75, 7.653669, 529.46, 4.99, "2026-11-29", "2026-12-04",
+            "pendiente", "Agencia Ficticia Roble",
+        ),
+        (
+            "DS-0013", "Nueva York, Nueva York", "Mexico", "MXN",
+            500, 19.645526, 9667.88, 6.50, "2026-11-30", "2026-12-05",
+            "entregado", "Agencia Ficticia Nube",
+        ),
+        (
+            "DS-0014", "Denver, Colorado", "Colombia", "COP",
+            180, 3511.605373, 617240.14, 5.50, "2026-11-30", "2026-12-06",
+            "pendiente", "Agencia Ficticia Brisa",
+        ),
+        (
+            "DS-0015", "Orlando, Florida", "Republica Dominicana", "DOP",
+            65, 60.522289, 3626.34, 4.99, "2026-12-01", "2026-12-07",
+            "pendiente", "Agencia Ficticia Laguna",
         ),
     )
 

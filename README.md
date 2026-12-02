@@ -1,0 +1,92 @@
+# DollarSend
+
+Aplicación académica en Python y Streamlit para simular agencias y envíos de
+remesas desde Estados Unidos hacia Latinoamérica.
+
+## Requisitos
+
+- Windows 10/11 o sistema compatible.
+- Python 3.10 o superior.
+- Conexión a Internet para las APIs.
+
+## Instalación
+
+Desde la carpeta del proyecto:
+
+```powershell
+python -m venv venv
+venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+Copy-Item .streamlit\secrets.toml.example .streamlit\secrets.toml
+python -m dollarsend.db
+python -m streamlit run app.py
+```
+
+Abre `http://localhost:8501`. En `.streamlit/secrets.toml`, reemplaza el
+correo de ejemplo por un identificador propio para Nominatim:
+
+```toml
+NOMINATIM_USER_AGENT = "DollarSend-Academico/1.0 (tu-correo@ejemplo.edu)"
+```
+
+No publiques ni comprimas `secrets.toml`.
+
+## Estructura
+
+```text
+app.py
+pages/
+  1_Agencias.py
+  2_Envios.py
+  3_Predicciones.py
+dollarsend/
+  db.py
+  ml.py
+  services/
+    geo.py
+    divisas.py
+    remesas_bm.py
+    feriados.py
+  data/
+    dollarsend.db
+.streamlit/
+  secrets.toml.example
+requirements.txt
+README.md
+```
+
+## Módulos
+
+- Inicio: resumen y estado de las APIs.
+- Agencias: CRUD, geocodificación Nominatim, mapa y agencia más cercana.
+- Envíos: cotización, registro, festivos, historial y estadísticas.
+- Predicciones: clasificación de potencial con regresión logística.
+
+## APIs
+
+- Nominatim: geocodificación directa e inversa, caché de 24 horas y máximo
+  aproximado de una consulta por segundo.
+- ExchangeRate-API: tipo USD, caché de seis horas y atribución visible.
+- Banco Mundial: indicador `BX.TRF.PWKR.CD.DT`, datos anuales y licencia
+  CC BY 4.0 citada en la interfaz.
+- Nager.Date: v3 probada para calcular días hábiles. Durante la implementación
+  la v4 mostró rutas públicas con 404; la migración debe completarse antes
+  del 31 de enero de 2027.
+
+Las llamadas tienen timeout y caché. Ante un fallo se muestra respaldo o
+mensaje claro, sin detener la aplicación. Los resultados quedan registrados
+en `log_api`.
+
+## Datos ficticios
+
+Las agencias y envíos son inventados y repetibles. Las tasas históricas
+mostradas no son cotizaciones vigentes. La aplicación no mueve dinero real,
+no usa bancos ni verifica identidades.
+
+## Prueba básica
+
+```powershell
+python -m compileall -q app.py pages dollarsend
+python -m dollarsend.db
+python -m streamlit run app.py
+```
