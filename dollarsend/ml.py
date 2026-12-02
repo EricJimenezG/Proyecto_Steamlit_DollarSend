@@ -15,8 +15,9 @@ from sklearn.metrics import (
     recall_score,
 )
 
-from dollarsend.db import conectar
-from dollarsend.services.remesas_bm import CODIGOS_PAISES
+from dollarsend.db import conectar, listar_agencias
+from dollarsend.services.geo import agencia_mas_cercana
+from dollarsend.services.remesas_bm import obtener_remesa_pais
 
 
 TAMANOS = {"pequeña": 1, "mediana": 2, "grande": 3}
@@ -50,6 +51,56 @@ def preparar_datos() -> pd.DataFrame:
     datos["latitud"] = datos["latitud"].fillna(0)
     datos["longitud"] = datos["longitud"].fillna(0)
 
+    # Agrega el corredor predominante de cada agencia y su dato de mercado.
+    corredores = []
+    remesas = []
+    for _, fila in datos.iterrows():
+        conexion = conectar()
+        try:
+            corredor = conexion.execute(
+                """
+                SELECT pais_destino
+                FROM envios
+                WHERE id_agencia = ? AND estatus != 'cancelado'
+                GROUP BY pais_destino
+                ORDER BY COUNT(*) DESC, pais_destino
+                LIMIT 1
+                """,
+                (int(fila["id_agencia"]),),
+            ).fetchone()
+        finally:
+            conexion.close()
+
+        pais = corredor["pais_destino"] if corredor else "Mexico"
+        dato_remesa = obtener_remesa_pais(pais)
+        corredores.append(pais)
+        remesas.append(
+            dato_remesa["valor"] if dato_remesa["valor"] is not None else 0.0
+        )
+
+    datos["pais_destino"] = corredores
+    datos["remesas_pais_usd"] = remesas
+
+    agencias_existentes = listar_agencias(solo_activas=True)
+    distancias = []
+    for _, fila in datos.iterrows():
+        candidatas = [
+            otra
+            for otra in agencias_existentes
+            if int(otra["id_agencia"]) != int(fila["id_agencia"])
+            and otra["latitud"] is not None
+            and otra["longitud"] is not None
+        ]
+        cercana = agencia_mas_cercana(
+            float(fila["latitud"]),
+            float(fila["longitud"]),
+            candidatas,
+        )
+        distancias.append(
+            cercana[0] if cercana is not None else 0.0
+        )
+    datos["distancia_cercana_km"] = distancias
+
     # Un volumen igual o superior a la mediana se considera potencial alto.
     mediana = datos["monto_usd"].median()
     datos["potencial_alto"] = (datos["monto_usd"] >= mediana).astype(int)
@@ -66,6 +117,9 @@ def entrenar_modelo(datos: pd.DataFrame) -> Optional[dict]:
         "longitud",
         "tamano",
         "volumen_envios",
+        "remesas_pais_usd",
+        "distancia_cercana_km",
+        "pais_destino",
     ]
     x = datos[caracteristicas]
     y = datos["potencial_alto"]
@@ -75,11 +129,21 @@ def entrenar_modelo(datos: pd.DataFrame) -> Optional[dict]:
 
     transformacion = ColumnTransformer(
         transformers=[
-            ("numero", StandardScaler(), ["latitud", "longitud", "volumen_envios"]),
+            (
+                "numero",
+                StandardScaler(),
+                [
+                    "latitud",
+                    "longitud",
+                    "volumen_envios",
+                    "remesas_pais_usd",
+                    "distancia_cercana_km",
+                ],
+            ),
             (
                 "categoria",
                 OneHotEncoder(handle_unknown="ignore"),
-                ["tamano"],
+                ["tamano", "pais_destino"],
             ),
         ]
     )
@@ -130,6 +194,9 @@ def predecir_agencia(
     longitud: float,
     tamano: str,
     volumen_envios: int,
+    remesas_pais_usd: float,
+    distancia_cercana_km: float,
+    pais_destino: str,
 ) -> dict:
     """Predice potencial alto o bajo y devuelve la probabilidad."""
     entrada = pd.DataFrame(
@@ -138,6 +205,9 @@ def predecir_agencia(
             "longitud": longitud,
             "tamano": tamano,
             "volumen_envios": volumen_envios,
+            "remesas_pais_usd": remesas_pais_usd,
+            "distancia_cercana_km": distancia_cercana_km,
+            "pais_destino": pais_destino,
         }]
     )
     clase = int(modelo.predict(entrada)[0])

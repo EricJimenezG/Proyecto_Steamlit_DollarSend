@@ -40,7 +40,7 @@ with tab_alta:
             nombre = st.text_input("Nombre comercial")
             direccion = st.text_input(
                 "Dirección",
-                placeholder="Ej. 1000 Main St, Houston, TX",
+                placeholder="Ej. Google Maps: 1000 Main St, Houston, TX 77002",
             )
             ciudad = st.text_input("Ciudad")
             estado = st.text_input("Estado")

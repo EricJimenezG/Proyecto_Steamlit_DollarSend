@@ -3,8 +3,13 @@
 import pandas as pd
 import streamlit as st
 
-from dollarsend.db import inicializar_bd
+from dollarsend.db import inicializar_bd, listar_agencias
 from dollarsend.ml import entrenar_modelo, preparar_datos, predecir_agencia
+from dollarsend.services.geo import (
+    agencia_mas_cercana,
+    geocodificar,
+)
+from dollarsend.services.remesas_bm import obtener_remesa_pais
 
 
 st.set_page_config(
@@ -30,6 +35,12 @@ else:
         "del agente alcanza o supera la mediana de las agencias activas. "
         "Usamos ubicación, tamaño y volumen de envíos porque representan "
         "alcance geográfico, capacidad comercial y actividad previa."
+    )
+    st.write(
+        "El modelo incorpora además el país destino predominante, el indicador "
+        "de remesas personales recibidas del Banco Mundial y la cercanía con "
+        "otras agencias. Así combina actividad comercial, mercado del corredor "
+        "y cobertura geográfica."
     )
 
     resultado = entrenar_modelo(datos)
@@ -74,21 +85,24 @@ else:
 
         st.subheader("Predecir una agencia nueva")
         with st.form("form_prediccion_agencia"):
-            latitud = st.number_input(
-                "Latitud",
-                min_value=-90.0,
-                max_value=90.0,
-                value=29.7604,
+            nombre_ubicacion = st.text_input(
+                "Dirección completa de la agencia nueva",
+                placeholder="Ej. Google Maps: 99-13 Northern Blvd, Flushing, NY 11368",
             )
-            longitud = st.number_input(
-                "Longitud",
-                min_value=-180.0,
-                max_value=180.0,
-                value=-95.3698,
+            st.caption(
+                "Puedes pegar una dirección completa de Google Maps o un "
+                "enlace compartido que contenga la dirección."
             )
+            latitud = None
+            longitud = None
+            tamano_agencia = "mediana"
+
             tamano = st.selectbox(
                 "Tamaño",
                 ["pequeña", "mediana", "grande"],
+                index=["pequeña", "mediana", "grande"].index(
+                    tamano_agencia
+                ),
             )
             volumen = st.number_input(
                 "Volumen estimado de envíos",
@@ -97,34 +111,91 @@ else:
                 value=5,
                 step=1,
             )
+            pais_principal = st.selectbox(
+                "Principal país destino",
+                [
+                    "Mexico",
+                    "Guatemala",
+                    "El Salvador",
+                    "Honduras",
+                    "Colombia",
+                    "Republica Dominicana",
+                ],
+            )
             ejecutar = st.form_submit_button(
                 "Calcular potencial",
                 type="primary",
             )
 
         if ejecutar:
-            prediccion = predecir_agencia(
-                modelo,
-                float(latitud),
-                float(longitud),
-                tamano,
-                int(volumen),
-            )
-            if prediccion["potencial_alto"]:
-                st.success(
-                    f"Potencial alto "
-                    f"({prediccion['probabilidad']:.1%} de probabilidad)."
+            if not nombre_ubicacion.strip():
+                st.error("Escribe una dirección completa.")
+                st.stop()
+            ubicacion = geocodificar(nombre_ubicacion)
+            if not ubicacion:
+                st.error(
+                    "No fue posible geocodificar la dirección. "
+                    "Verifica que exista y usa el formato completo."
                 )
-                st.write(
-                    "El modelo encontró características similares a agencias "
-                    "con monto histórico alto."
+                st.stop()
+            latitud = ubicacion["latitud"]
+            longitud = ubicacion["longitud"]
+            st.success(
+                f"Dirección resuelta: {ubicacion['nombre_mostrado']}"
+            )
+            st.caption(
+                f"Coordenadas obtenidas: "
+                f"{latitud:.5f}, {longitud:.5f}"
+            )
+
+            if latitud is None or longitud is None:
+                st.error(
+                    "Selecciona una agencia registrada con coordenadas."
                 )
             else:
-                st.info(
-                    f"Potencial bajo "
-                    f"({prediccion['probabilidad']:.1%} de probabilidad)."
+                dato_remesas = obtener_remesa_pais(pais_principal)
+                agencias_ubicadas = listar_agencias(solo_activas=True)
+                candidata_cercana = agencia_mas_cercana(
+                    float(latitud),
+                    float(longitud),
+                    [
+                        fila
+                        for fila in agencias_ubicadas
+                        if fila["latitud"] is not None
+                        and fila["longitud"] is not None
+                    ],
                 )
-                st.write(
-                    "El resultado es una prioridad orientativa; conviene "
-                    "compararlo con mercado local y seguimiento comercial."
+                distancia_cercana = (
+                    candidata_cercana[0]
+                    if candidata_cercana is not None
+                    else 0.0
                 )
+
+                prediccion = predecir_agencia(
+                    modelo,
+                    float(latitud),
+                    float(longitud),
+                    tamano,
+                    int(volumen),
+                    float(dato_remesas["valor"] or 0.0),
+                    float(distancia_cercana),
+                    pais_principal,
+                )
+                if prediccion["potencial_alto"]:
+                    st.success(
+                        f"Potencial alto "
+                        f"({prediccion['probabilidad']:.1%} de probabilidad)."
+                    )
+                    st.write(
+                        "El modelo encontró características similares a agencias "
+                        "con monto histórico alto."
+                    )
+                else:
+                    st.info(
+                        f"Potencial bajo "
+                        f"({prediccion['probabilidad']:.1%} de probabilidad)."
+                    )
+                    st.write(
+                        "El resultado es una prioridad orientativa; conviene "
+                        "compararlo con mercado local y seguimiento comercial."
+                    )
