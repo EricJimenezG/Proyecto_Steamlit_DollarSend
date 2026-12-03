@@ -5,6 +5,7 @@ import streamlit as st
 
 from dollarsend.db import inicializar_bd, listar_agencias
 from dollarsend.ml import entrenar_modelo, preparar_datos, predecir_agencia
+from dollarsend.perfiles import exigir_acceso, renderizar_barra_lateral
 from dollarsend.services.geo import (
     agencia_mas_cercana,
     geocodificar,
@@ -16,6 +17,8 @@ st.set_page_config(
     page_title="Predicciones | DollarSend",
     layout="wide",
 )
+perfil = renderizar_barra_lateral()
+exigir_acceso(perfil, "predicciones")
 inicializar_bd()
 
 st.title("Predicciones")

@@ -15,6 +15,7 @@ from dollarsend.db import (
     listar_agencias,
     obtener_agencia,
 )
+from dollarsend.perfiles import exigir_acceso, renderizar_barra_lateral
 from dollarsend.services.geo import (
     agencia_mas_cercana,
     geocodificar,
@@ -22,6 +23,8 @@ from dollarsend.services.geo import (
 
 
 st.set_page_config(page_title="Agencias | DollarSend", layout="wide")
+perfil = renderizar_barra_lateral()
+exigir_acceso(perfil, "agencias")
 inicializar_bd()
 
 st.title("Agencias")

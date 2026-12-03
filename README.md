@@ -82,6 +82,17 @@ La interfaz usa un tema claro con acentos verdes, configurado en
 incluye el resumen de agencias y envíos, accesos a los módulos y estado de las
 APIs.
 
+## Perfiles de demostración
+
+- Administrador: acceso a todos los módulos y acciones.
+- Ejecutivo de captación: administración de agencias.
+- Encargado de agencia: cotización, registro, seguimiento y reportes de envíos.
+- Analista: predicciones y reportes de envíos en modo de solo lectura.
+
+Los perfiles solo muestran permisos de interfaz para fines académicos; no hay
+autenticación ni asignación de encargados a una agencia específica. No deben
+considerarse controles de seguridad para datos reales.
+
 ## APIs
 
 - Nominatim: geocodificación directa e inversa, caché de 24 horas y máximo

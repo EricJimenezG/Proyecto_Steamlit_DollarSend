@@ -10,6 +10,7 @@ from streamlit.errors import StreamlitSecretNotFoundError
 
 from dollarsend.db import conectar, inicializar_bd
 from dollarsend.ml import entrenar_modelo, predecir_agencia
+from dollarsend.perfiles import puede_acceder
 from dollarsend.services.divisas import cotizar
 from dollarsend.services.geo import distancia_haversine_km
 from dollarsend.services import geo
@@ -147,6 +148,20 @@ def test_modelo_expone_evaluacion_y_probabilidad_de_clase_alta():
     )
     assert 0 <= prediccion["probabilidad_alto"] <= 1
     assert 0 <= prediccion["confianza"] <= 1
+
+
+def test_permisos_de_perfiles_de_demostracion():
+    assert puede_acceder("Administrador", "agencias")
+    assert puede_acceder("Administrador", "envios_operar")
+    assert puede_acceder("Administrador", "predicciones")
+    assert puede_acceder("Ejecutivo de captación", "agencias")
+    assert not puede_acceder("Ejecutivo de captación", "envios_operar")
+    assert puede_acceder("Encargado de agencia", "envios_operar")
+    assert not puede_acceder("Encargado de agencia", "predicciones")
+    assert puede_acceder("Analista", "envios_reportes")
+    assert puede_acceder("Analista", "predicciones")
+    assert not puede_acceder("Analista", "envios_operar")
+    assert not puede_acceder("Desconocido", "agencias")
 
 
 def test_cotizacion_y_distancia():

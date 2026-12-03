@@ -22,13 +22,60 @@ from dollarsend.services.divisas import (
     obtener_tasas_usd,
 )
 from dollarsend.services.feriados import calcular_fecha_entrega
+from dollarsend.perfiles import (
+    exigir_acceso,
+    puede_acceder,
+    renderizar_barra_lateral,
+)
 
 
 st.set_page_config(page_title="Envios | DollarSend", layout="wide")
+perfil = renderizar_barra_lateral()
+exigir_acceso(perfil, "envios_operar", "envios_reportes")
 inicializar_bd()
 
 st.title("Envios")
 st.caption("Simulador de remesas desde Estados Unidos")
+
+
+def mostrar_estadisticas() -> None:
+    st.subheader("Estadísticas")
+    estadisticas = estadisticas_envios()
+    general = estadisticas["general"]
+
+    col1, col2, col3 = st.columns(3)
+    col1.metric("Envíos activos", general["cantidad"])
+    col2.metric("Monto enviado", f"${general['monto']:,.2f} USD")
+    col3.metric("Comisiones", f"${general['comisiones']:,.2f} USD")
+
+    if estadisticas["por_agencia"]:
+        st.subheader("Por agencia")
+        df_agencias = pd.DataFrame(estadisticas["por_agencia"])
+        st.bar_chart(
+            df_agencias.set_index("agencia")[["monto_usd"]],
+            use_container_width=True,
+        )
+        st.dataframe(
+            df_agencias,
+            use_container_width=True,
+            hide_index=True,
+        )
+
+    if estadisticas["por_corredor"]:
+        st.subheader("Por corredor")
+        df_corredores = pd.DataFrame(estadisticas["por_corredor"])
+        st.dataframe(
+            df_corredores,
+            use_container_width=True,
+            hide_index=True,
+        )
+
+
+puede_operar_envios = puede_acceder(perfil, "envios_operar")
+if not puede_operar_envios:
+    with st.tabs(["Estadísticas"])[0]:
+        mostrar_estadisticas()
+    st.stop()
 
 tab_cotizar, tab_historial, tab_estadisticas = st.tabs(
     ["Cotizador y registro", "Historial", "Estadísticas"]
@@ -183,33 +230,4 @@ with tab_historial:
         st.info("Todavía no existen envíos registrados.")
 
 with tab_estadisticas:
-    st.subheader("Estadísticas")
-    estadisticas = estadisticas_envios()
-    general = estadisticas["general"]
-
-    col1, col2, col3 = st.columns(3)
-    col1.metric("Envíos activos", general["cantidad"])
-    col2.metric("Monto enviado", f"${general['monto']:,.2f} USD")
-    col3.metric("Comisiones", f"${general['comisiones']:,.2f} USD")
-
-    if estadisticas["por_agencia"]:
-        st.subheader("Por agencia")
-        df_agencias = pd.DataFrame(estadisticas["por_agencia"])
-        st.bar_chart(
-            df_agencias.set_index("agencia")[["monto_usd"]],
-            use_container_width=True,
-        )
-        st.dataframe(
-            df_agencias,
-            use_container_width=True,
-            hide_index=True,
-        )
-
-    if estadisticas["por_corredor"]:
-        st.subheader("Por corredor")
-        df_corredores = pd.DataFrame(estadisticas["por_corredor"])
-        st.dataframe(
-            df_corredores,
-            use_container_width=True,
-            hide_index=True,
-        )
+    mostrar_estadisticas()

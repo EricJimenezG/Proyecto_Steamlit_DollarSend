@@ -3,6 +3,7 @@
 import streamlit as st
 
 from dollarsend.db import conectar, inicializar_bd
+from dollarsend.perfiles import puede_acceder, renderizar_barra_lateral
 from dollarsend.services.divisas import ATRIBUCION, obtener_tasas_usd
 from dollarsend.services.feriados import CODIGOS_PAISES as PAISES_FERIADOS
 from dollarsend.services.remesas_bm import obtener_panel_mercado
@@ -15,20 +16,7 @@ st.set_page_config(
 )
 
 inicializar_bd()
-
-with st.sidebar:
-    st.header("DollarSend")
-    rol = st.selectbox(
-        "Rol de demostración",
-        [
-            "Administrador",
-            "Ejecutivo de captación",
-            "Encargado de agencia",
-            "Analista",
-        ],
-    )
-    st.success(f"Perfil seleccionado: {rol}")
-    st.caption("Simulador académico de remesas.")
+perfil = renderizar_barra_lateral()
 
 st.title("DollarSend")
 st.markdown("### Tu centro de operaciones de remesas")
@@ -62,49 +50,62 @@ col_envios.metric("Envíos registrados", f"{envios_registrados:,}")
 col_pendientes.metric("Envíos pendientes", f"{envios_pendientes:,}")
 
 st.subheader("Menú principal")
-col_agencias, col_envios, col_predicciones = st.columns(3, gap="large")
-
-with col_agencias:
-    with st.container(border=True):
-        st.markdown("### 🏢 Agencias")
-        st.write(
+modulos = []
+if puede_acceder(perfil, "agencias"):
+    modulos.append(
+        (
+            "🏢 Agencias",
             "Registra y administra sucursales, consulta su ubicación y "
-            "encuentra la más cercana."
-        )
-        st.page_link(
+            "encuentra la más cercana.",
             "pages/1_Agencias.py",
-            label="Administrar agencias",
-            icon="➡️",
-            use_container_width=True,
+            "Administrar agencias",
         )
-
-with col_envios:
-    with st.container(border=True):
-        st.markdown("### 💸 Envíos")
-        st.write(
+    )
+if puede_acceder(perfil, "envios_operar"):
+    modulos.append(
+        (
+            "💸 Envíos",
             "Cotiza y registra remesas, revisa su estado y consulta las "
-            "estadísticas de operación."
-        )
-        st.page_link(
+            "estadísticas de operación.",
             "pages/2_Envios.py",
-            label="Gestionar envíos",
-            icon="➡️",
-            use_container_width=True,
+            "Gestionar envíos",
         )
-
-with col_predicciones:
-    with st.container(border=True):
-        st.markdown("### 📈 Predicciones")
-        st.write(
+    )
+elif puede_acceder(perfil, "envios_reportes"):
+    modulos.append(
+        (
+            "📊 Reportes de envíos",
+            "Consulta las estadísticas y el historial de remesas en modo "
+            "de solo lectura.",
+            "pages/2_Envios.py",
+            "Consultar reportes",
+        )
+    )
+if puede_acceder(perfil, "predicciones"):
+    modulos.append(
+        (
+            "📈 Predicciones",
             "Evalúa el potencial de una nueva ubicación con el modelo "
-            "académico y revisa sus métricas."
-        )
-        st.page_link(
+            "académico y revisa sus métricas.",
             "pages/3_Predicciones.py",
-            label="Abrir predicciones",
-            icon="➡️",
-            use_container_width=True,
+            "Abrir predicciones",
         )
+    )
+
+for columna, (titulo, descripcion, pagina, etiqueta) in zip(
+    st.columns(len(modulos), gap="large"),
+    modulos,
+):
+    with columna:
+        with st.container(border=True):
+            st.markdown(f"### {titulo}")
+            st.write(descripcion)
+            st.page_link(
+                pagina,
+                label=etiqueta,
+                icon="➡️",
+                use_container_width=True,
+            )
 
 st.subheader("Estado de los servicios")
 if st.button("Consultar disponibilidad de APIs"):
