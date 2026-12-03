@@ -77,6 +77,11 @@ README.md
 - Predicciones: clasificación de potencial con regresión logística, línea base,
   matriz de confusión, reporte por clase, coeficientes e incertidumbre.
 
+La interfaz usa un tema claro con acentos verdes, configurado en
+`.streamlit/config.toml`. La página de inicio funciona como menú principal e
+incluye el resumen de agencias y envíos, accesos a los módulos y estado de las
+APIs.
+
 ## APIs
 
 - Nominatim: geocodificación directa e inversa, caché de 24 horas y máximo
