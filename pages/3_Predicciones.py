@@ -24,7 +24,7 @@ st.caption(
     "regresión logística."
 )
 st.caption(
-    "Incluye 90 agencias de demostración con datos sintéticos; "
+    "Incluye 100 agencias de demostración con nombres ficticios y datos sintéticos; "
     "sus resultados no representan predicciones de mercado."
 )
 
@@ -36,7 +36,7 @@ else:
     st.subheader("Justificación del modelo")
     st.write(
         "La variable objetivo es binaria: potencial alto si el monto histórico "
-        "del agente alcanza o supera la mediana de las agencias activas. "
+        "de la agencia alcanza o supera la mediana de las agencias activas. "
         "Usamos ubicación, tamaño y volumen de envíos porque representan "
         "alcance geográfico, capacidad comercial y actividad previa."
     )
@@ -47,10 +47,28 @@ else:
         "y cobertura geográfica."
     )
 
+    mediana_historica = float(datos["monto_usd"].median())
+    agencias_altas = int(datos["potencial_alto"].sum())
+    col_datos_1, col_datos_2, col_datos_3 = st.columns(3)
+    col_datos_1.metric("Agencias activas", len(datos))
+    col_datos_2.metric(
+        "Mediana histórica por agencia",
+        f"${mediana_historica:,.2f} USD",
+    )
+    col_datos_3.metric(
+        "Potencial alto",
+        f"{agencias_altas} ({agencias_altas / len(datos):.0%})",
+    )
+    st.caption(
+        "La clase alta corresponde a agencias cuyo monto histórico no "
+        "cancelado alcanza la mediana; no es una medida de rentabilidad futura."
+    )
+
     resultado = entrenar_modelo(datos)
     if resultado is None:
         st.warning(
-            "Se requieren al menos ocho agencias y ambas clases "
+            "Se requieren al menos ocho agencias, dos ejemplos de cada clase y "
+            "ambas clases "
             "(potencial alto y bajo) para entrenar y medir el modelo."
         )
         st.dataframe(
@@ -72,20 +90,87 @@ else:
         modelo = resultado["modelo"]
 
         col1, col2, col3 = st.columns(3)
-        col1.metric("Accuracy", f"{resultado['accuracy']:.1%}")
-        col2.metric("Precision", f"{resultado['precision']:.1%}")
-        col3.metric("Recall", f"{resultado['recall']:.1%}")
+        col1.metric(
+            "Exactitud en entrenamiento",
+            f"{resultado['accuracy_entrenamiento']:.1%}",
+        )
+        col2.metric("Exactitud en prueba", f"{resultado['accuracy']:.1%}")
+        col3.metric(
+            "Línea base (clase mayoritaria)",
+            f"{resultado['accuracy_linea_base']:.1%}",
+        )
+        col1, col2, col3 = st.columns(3)
+        col1.metric("Precisión: potencial alto", f"{resultado['precision']:.1%}")
+        col2.metric("Recall: potencial alto", f"{resultado['recall']:.1%}")
+        col3.metric("F1: potencial alto", f"{resultado['f1']:.1%}")
 
         st.write(
-            "Estas métricas muestran qué tan acertado fue el modelo sobre "
-            "una partición de prueba separada del entrenamiento."
+            f"Entrenamiento: {resultado['n_entrenamiento']} agencias. "
+            f"Prueba: {resultado['n_prueba']} agencias no usadas al ajustar "
+            "el modelo. La línea base predice siempre la clase más frecuente "
+            "en entrenamiento."
         )
+        diferencia_base = (
+            resultado["accuracy"] - resultado["accuracy_linea_base"]
+        ) * 100
+        if diferencia_base > 10:
+            st.success(
+                f"El modelo supera la línea base por {diferencia_base:.1f} "
+                "puntos porcentuales."
+            )
+        elif diferencia_base > 0:
+            st.warning(
+                f"El modelo supera la línea base por solo "
+                f"{diferencia_base:.1f} puntos."
+            )
+        else:
+            st.error(
+                "El modelo no supera la línea base; sus predicciones no "
+                "aportan una mejora demostrada en esta partición."
+            )
+
+        brecha = (
+            resultado["accuracy_entrenamiento"] - resultado["accuracy"]
+        ) * 100
+        if brecha > 10:
+            st.warning(
+                f"Posible sobreajuste: la exactitud baja {brecha:.1f} puntos "
+                "entre entrenamiento y prueba."
+            )
+
         st.write("Matriz de confusión:")
         st.table(pd.DataFrame(
             resultado["matriz"],
             columns=["Predijo bajo", "Predijo alto"],
             index=["Real bajo", "Real alto"],
         ))
+        st.subheader("Reporte de clasificación")
+        reporte = pd.DataFrame(resultado["reporte"]).T
+        st.dataframe(
+            reporte.loc[
+                ["Potencial bajo", "Potencial alto", "macro avg"],
+                ["precision", "recall", "f1-score", "support"],
+            ].round(2),
+            use_container_width=True,
+        )
+
+        st.subheader("Variables asociadas al potencial alto")
+        st.caption(
+            "Coeficientes positivos se asocian con mayor puntuación para la "
+            "clase alta y los negativos con menor puntuación; no implican "
+            "causalidad."
+        )
+        coeficientes = resultado["coeficientes"].copy()
+        coeficientes["magnitud"] = coeficientes["coeficiente"].abs()
+        coeficientes = coeficientes.nlargest(12, "magnitud")
+        st.bar_chart(
+            coeficientes.set_index("caracteristica")["coeficiente"]
+        )
+        st.dataframe(
+            coeficientes[["caracteristica", "coeficiente"]].round(3),
+            use_container_width=True,
+            hide_index=True,
+        )
 
         st.subheader("Predecir una agencia nueva")
         with st.form("form_prediccion_agencia"):
@@ -185,10 +270,24 @@ else:
                     float(distancia_cercana),
                     pais_principal,
                 )
+                probabilidad_alto = prediccion["probabilidad_alto"]
+                st.progress(
+                    probabilidad_alto,
+                    text=(
+                        "Probabilidad estimada de potencial alto: "
+                        f"{probabilidad_alto:.1%}"
+                    ),
+                )
+                if 0.40 <= probabilidad_alto <= 0.60:
+                    st.warning(
+                        "La probabilidad está cerca del límite de decisión; "
+                        "esta clasificación es incierta."
+                    )
+
                 if prediccion["potencial_alto"]:
                     st.success(
-                        f"Potencial alto "
-                        f"({prediccion['probabilidad']:.1%} de probabilidad)."
+                        f"Potencial alto ({probabilidad_alto:.1%} de "
+                        "probabilidad de clase alta)."
                     )
                     st.write(
                         "El modelo encontró características similares a agencias "
@@ -196,10 +295,14 @@ else:
                     )
                 else:
                     st.info(
-                        f"Potencial bajo "
-                        f"({prediccion['probabilidad']:.1%} de probabilidad)."
+                        f"Potencial bajo ({probabilidad_alto:.1%} de "
+                        "probabilidad de clase alta)."
                     )
                     st.write(
                         "El resultado es una prioridad orientativa; conviene "
                         "compararlo con mercado local y seguimiento comercial."
                     )
+                st.caption(
+                    f"Confianza asignada a la clase predicha: "
+                    f"{prediccion['confianza']:.1%}."
+                )

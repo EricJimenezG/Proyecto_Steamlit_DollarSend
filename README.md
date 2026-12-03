@@ -74,7 +74,8 @@ README.md
 - Inicio: resumen y estado de las APIs.
 - Agencias: CRUD, geocodificación Nominatim, mapa y agencia más cercana.
 - Envíos: cotización, registro, festivos, historial y estadísticas.
-- Predicciones: clasificación de potencial con regresión logística.
+- Predicciones: clasificación de potencial con regresión logística, línea base,
+  matriz de confusión, reporte por clase, coeficientes e incertidumbre.
 
 ## APIs
 
@@ -93,11 +94,12 @@ en `log_api`.
 
 ## Datos ficticios
 
-La base incluye 90 agencias de demostración y sus envíos, generados de forma
-determinista para probar el modelo y las pantallas. Son datos sintéticos, no
-observaciones reales ni una validación de la capacidad predictiva. Las tasas
-históricas mostradas no son cotizaciones vigentes. La aplicación no mueve
-dinero real, no usa bancos ni verifica identidades.
+La base incluye 100 agencias de demostración con nombres comerciales ficticios
+y sus envíos, generados de forma determinista para probar el modelo y las
+pantallas. Son datos sintéticos, no observaciones reales ni una validación de
+la capacidad predictiva. Las tasas históricas mostradas no son cotizaciones
+vigentes. La aplicación no mueve dinero real, no usa bancos ni verifica
+identidades.
 
 ## Prueba básica
 

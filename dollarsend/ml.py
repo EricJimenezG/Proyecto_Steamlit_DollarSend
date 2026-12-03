@@ -10,7 +10,9 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.model_selection import train_test_split
 from sklearn.metrics import (
     accuracy_score,
+    classification_report,
     confusion_matrix,
+    f1_score,
     precision_score,
     recall_score,
 )
@@ -20,9 +22,6 @@ from dollarsend.services.geo import agencia_mas_cercana
 from dollarsend.services.remesas_bm import obtener_remesa_pais
 
 
-TAMANOS = {"pequeña": 1, "mediana": 2, "grande": 3}
-
-
 def preparar_datos() -> pd.DataFrame:
     """Construye una tabla de agencias y calcula su potencial histórico."""
     conexion = conectar()
@@ -30,7 +29,9 @@ def preparar_datos() -> pd.DataFrame:
         filas = conexion.execute(
             """
             SELECT a.id_agencia, a.nombre, a.latitud, a.longitud, a.tamano,
-                   COUNT(e.id_envio) AS volumen_envios,
+                   COUNT(
+                       CASE WHEN e.estatus != 'cancelado' THEN e.id_envio END
+                   ) AS volumen_envios,
                    COALESCE(SUM(
                        CASE WHEN e.estatus != 'cancelado' THEN e.monto_usd ELSE 0 END
                    ), 0) AS monto_usd
@@ -47,7 +48,6 @@ def preparar_datos() -> pd.DataFrame:
     if datos.empty:
         return datos
 
-    datos["tamano_num"] = datos["tamano"].map(TAMANOS).fillna(1)
     datos["latitud"] = datos["latitud"].fillna(0)
     datos["longitud"] = datos["longitud"].fillna(0)
 
@@ -101,7 +101,7 @@ def preparar_datos() -> pd.DataFrame:
         )
     datos["distancia_cercana_km"] = distancias
 
-    # Un volumen igual o superior a la mediana se considera potencial alto.
+    # Un monto histórico igual o superior a la mediana se considera alto.
     mediana = datos["monto_usd"].median()
     datos["potencial_alto"] = (datos["monto_usd"] >= mediana).astype(int)
     return datos
@@ -124,7 +124,7 @@ def entrenar_modelo(datos: pd.DataFrame) -> Optional[dict]:
     x = datos[caracteristicas]
     y = datos["potencial_alto"]
 
-    if y.nunique() < 2:
+    if y.nunique() < 2 or y.value_counts().min() < 2:
         return None
 
     transformacion = ColumnTransformer(
@@ -169,10 +169,20 @@ def entrenar_modelo(datos: pd.DataFrame) -> Optional[dict]:
     )
     modelo.fit(x_entrenamiento, y_entrenamiento)
     predicciones = modelo.predict(x_prueba)
+    clase_mayoritaria = int(y_entrenamiento.mode().iloc[0])
+    predicciones_base = [clase_mayoritaria] * len(y_prueba)
+    transformacion_ajustada = modelo.named_steps["transformacion"]
+    nombres_caracteristicas = transformacion_ajustada.get_feature_names_out()
+    coeficientes = modelo.named_steps["clasificador"].coef_[0]
 
     return {
         "modelo": modelo,
         "accuracy": accuracy_score(y_prueba, predicciones),
+        "accuracy_entrenamiento": accuracy_score(
+            y_entrenamiento,
+            modelo.predict(x_entrenamiento),
+        ),
+        "accuracy_linea_base": accuracy_score(y_prueba, predicciones_base),
         "precision": precision_score(
             y_prueba,
             predicciones,
@@ -183,7 +193,28 @@ def entrenar_modelo(datos: pd.DataFrame) -> Optional[dict]:
             predicciones,
             zero_division=0,
         ),
-        "matriz": confusion_matrix(y_prueba, predicciones).tolist(),
+        "f1": f1_score(y_prueba, predicciones, zero_division=0),
+        "matriz": confusion_matrix(
+            y_prueba,
+            predicciones,
+            labels=[0, 1],
+        ).tolist(),
+        "reporte": classification_report(
+            y_prueba,
+            predicciones,
+            labels=[0, 1],
+            target_names=["Potencial bajo", "Potencial alto"],
+            output_dict=True,
+            zero_division=0,
+        ),
+        "n_entrenamiento": len(y_entrenamiento),
+        "n_prueba": len(y_prueba),
+        "coeficientes": pd.DataFrame(
+            {
+                "caracteristica": nombres_caracteristicas,
+                "coeficiente": coeficientes,
+            }
+        ).sort_values("coeficiente", ascending=False),
         "datos": datos,
     }
 
@@ -212,12 +243,9 @@ def predecir_agencia(
     )
     clase = int(modelo.predict(entrada)[0])
     probabilidades = modelo.predict_proba(entrada)[0]
-    if clase == 1:
-        probabilidad = float(probabilidades[1])
-    else:
-        probabilidad = float(probabilidades[0])
 
     return {
         "potencial_alto": clase == 1,
-        "probabilidad": probabilidad,
+        "probabilidad_alto": float(probabilidades[1]),
+        "confianza": float(max(probabilidades)),
     }

@@ -12,6 +12,42 @@ DATA_DIR = PROJECT_DIR / "data"
 DB_PATH = DATA_DIR / "dollarsend.db"
 PathLike = Union[str, Path]
 
+NOMBRES_AGENCIAS_SEMILLA = {
+    "Agencia Ficticia Sol": "Remesas del Golfo",
+    "Agencia Ficticia Horizonte": "Envíos Horizonte Latino",
+    "Agencia Ficticia Estrella": "Agencia de Remesas La Estrella",
+    "Agencia Ficticia Camino": "Envíos Camino Real",
+    "Agencia Ficticia Palma": "Remesas Palma Express",
+    "Agencia Ficticia Aurora": "Casa de Envíos Aurora",
+    "Agencia Ficticia Roble": "Remesas Roble y Asociados",
+    "Agencia Ficticia Nube": "Envíos Brisa Latina",
+    "Agencia Ficticia Brisa": "Centro de Remesas Denver",
+    "Agencia Ficticia Laguna": "Envíos Laguna Azul",
+}
+MARCAS_DEMO = (
+    "Puente",
+    "Camino",
+    "Horizonte",
+    "Esperanza",
+    "Estrella",
+    "Frontera",
+    "Amistad",
+    "Progreso",
+    "Sendero",
+)
+VARIANTES_DEMO = (
+    "Latino",
+    "del Norte",
+    "del Sur",
+    "del Valle",
+    "Express",
+    "Familiar",
+    "Seguro",
+    "Continental",
+    "del Sol",
+    "Unido",
+)
+
 
 def conectar(ruta: PathLike = DB_PATH) -> sqlite3.Connection:
     """Abre SQLite con filas por nombre y llaves foráneas habilitadas."""
@@ -247,13 +283,40 @@ def _obtener_o_crear_prospecto(
     return int(cursor.lastrowid)
 
 
+def _nombre_agencia_demo(numero: int) -> str:
+    """Devuelve un nombre comercial ficticio, estable y único para la semilla."""
+    indice = numero - 11
+    marca = MARCAS_DEMO[indice // len(VARIANTES_DEMO)]
+    variante = VARIANTES_DEMO[indice % len(VARIANTES_DEMO)]
+    return f"Remesas {marca} {variante}"
+
+
+def _migrar_nombres_agencias_demo(conexion: sqlite3.Connection) -> None:
+    """Actualiza los nombres de demostración anteriores sin afectar agencias propias."""
+    nombres = list(NOMBRES_AGENCIAS_SEMILLA.items())
+    nombres.extend(
+        (f"Agencia Demo {numero:03d}", _nombre_agencia_demo(numero))
+        for numero in range(11, 101)
+    )
+    for anterior, nuevo in nombres:
+        conexion.execute(
+            "UPDATE agencias SET nombre = ? WHERE nombre = ?",
+            (nuevo, anterior),
+        )
+        conexion.execute(
+            "UPDATE prospectos SET empresa = ? WHERE empresa = ?",
+            (nuevo, anterior),
+        )
+
+
 def _sembrar_agencias_demo(
     conexion: sqlite3.Connection,
     id_canal: int,
 ) -> None:
     """Agrega agencias y envíos sintéticos para ampliar el conjunto académico."""
     if conexion.execute(
-        "SELECT 1 FROM agencias WHERE nombre = 'Agencia Demo 011'"
+        "SELECT 1 FROM agencias WHERE nombre = ?",
+        (_nombre_agencia_demo(11),),
     ).fetchone():
         return
 
@@ -294,7 +357,7 @@ def _sembrar_agencias_demo(
         ciudad, estado, centro_latitud, centro_longitud = generador.choice(
             ciudades
         )
-        nombre = f"Agencia Demo {numero:03d}"
+        nombre = _nombre_agencia_demo(numero)
         id_prospecto = _obtener_o_crear_prospecto(
             conexion,
             nombre,
@@ -398,7 +461,7 @@ def _sembrar_datos_ejemplo(conexion: sqlite3.Connection) -> None:
 
     agencias = (
         (
-            "Agencia Ficticia Sol",
+            "Remesas del Golfo",
             "Centro de Houston",
             "Houston",
             "Texas",
@@ -407,7 +470,7 @@ def _sembrar_datos_ejemplo(conexion: sqlite3.Connection) -> None:
             "mediana",
         ),
         (
-            "Agencia Ficticia Horizonte",
+            "Envíos Horizonte Latino",
             "Centro de Los Angeles",
             "Los Angeles",
             "California",
@@ -416,7 +479,7 @@ def _sembrar_datos_ejemplo(conexion: sqlite3.Connection) -> None:
             "grande",
         ),
         (
-            "Agencia Ficticia Estrella",
+            "Agencia de Remesas La Estrella",
             "Centro de Chicago",
             "Chicago",
             "Illinois",
@@ -425,7 +488,7 @@ def _sembrar_datos_ejemplo(conexion: sqlite3.Connection) -> None:
             "pequeña",
         ),
         (
-            "Agencia Ficticia Camino",
+            "Envíos Camino Real",
             "Centro de Phoenix",
             "Phoenix",
             "Arizona",
@@ -434,7 +497,7 @@ def _sembrar_datos_ejemplo(conexion: sqlite3.Connection) -> None:
             "mediana",
         ),
         (
-            "Agencia Ficticia Palma",
+            "Remesas Palma Express",
             "Centro de Miami",
             "Miami",
             "Florida",
@@ -443,7 +506,7 @@ def _sembrar_datos_ejemplo(conexion: sqlite3.Connection) -> None:
             "grande",
         ),
         (
-            "Agencia Ficticia Aurora",
+            "Casa de Envíos Aurora",
             "Centro de Dallas",
             "Dallas",
             "Texas",
@@ -452,7 +515,7 @@ def _sembrar_datos_ejemplo(conexion: sqlite3.Connection) -> None:
             "mediana",
         ),
         (
-            "Agencia Ficticia Roble",
+            "Remesas Roble y Asociados",
             "Centro de Atlanta",
             "Atlanta",
             "Georgia",
@@ -461,7 +524,7 @@ def _sembrar_datos_ejemplo(conexion: sqlite3.Connection) -> None:
             "pequeña",
         ),
         (
-            "Agencia Ficticia Nube",
+            "Envíos Brisa Latina",
             "Centro de Nueva York",
             "Nueva York",
             "Nueva York",
@@ -470,7 +533,7 @@ def _sembrar_datos_ejemplo(conexion: sqlite3.Connection) -> None:
             "grande",
         ),
         (
-            "Agencia Ficticia Brisa",
+            "Centro de Remesas Denver",
             "Centro de Denver",
             "Denver",
             "Colorado",
@@ -479,7 +542,7 @@ def _sembrar_datos_ejemplo(conexion: sqlite3.Connection) -> None:
             "mediana",
         ),
         (
-            "Agencia Ficticia Laguna",
+            "Envíos Laguna Azul",
             "Centro de Orlando",
             "Orlando",
             "Florida",
@@ -531,77 +594,77 @@ def _sembrar_datos_ejemplo(conexion: sqlite3.Connection) -> None:
         (
             "DS-0001", "Houston, Texas", "Mexico", "MXN",
             180, 17.8, 3115.18, 4.99, "2026-11-20", "2026-11-24",
-            "entregado", "Agencia Ficticia Sol",
+            "entregado", "Remesas del Golfo",
         ),
         (
             "DS-0002", "Houston, Texas", "Guatemala", "GTQ",
             240, 7.65, 1790.18, 5.99, "2026-11-21", "2026-11-25",
-            "entregado", "Agencia Ficticia Sol",
+            "entregado", "Remesas del Golfo",
         ),
         (
             "DS-0003", "Los Angeles, California", "El Salvador", "USD",
             125, 1.0, 120.00, 5.00, "2026-11-22", "2026-11-26",
-            "entregado", "Agencia Ficticia Horizonte",
+            "entregado", "Envíos Horizonte Latino",
         ),
         (
             "DS-0004", "Los Angeles, California", "Mexico", "MXN",
             320, 17.8, 5589.38, 5.99, "2026-11-23", "2026-11-27",
-            "entregado", "Agencia Ficticia Horizonte",
+            "entregado", "Envíos Horizonte Latino",
         ),
         (
             "DS-0005", "Chicago, Illinois", "Colombia", "COP",
             210, 4050.0, 830250.00, 5.00, "2026-11-24", "2026-11-30",
-            "pendiente", "Agencia Ficticia Estrella",
+            "pendiente", "Agencia de Remesas La Estrella",
         ),
         (
             "DS-0006", "Phoenix, Arizona", "Honduras", "HNL",
             160, 26.2, 4047.90, 5.50, "2026-11-24", "2026-11-30",
-            "pendiente", "Agencia Ficticia Camino",
+            "pendiente", "Envíos Camino Real",
         ),
         (
             "DS-0007", "Miami, Florida", "Republica Dominicana", "DOP",
             275, 62.1, 16735.95, 5.50, "2026-11-25", "2026-12-01",
-            "pendiente", "Agencia Ficticia Palma",
+            "pendiente", "Remesas Palma Express",
         ),
         (
             "DS-0008", "Houston, Texas", "Mexico", "MXN",
             90, 17.8, 1513.00, 5.00, "2026-11-26", "2026-12-01",
-            "pendiente", "Agencia Ficticia Sol",
+            "pendiente", "Remesas del Golfo",
         ),
         (
             "DS-0009", "Miami, Florida", "Guatemala", "GTQ",
             400, 7.65, 3014.10, 6.00, "2026-11-27", "2026-12-02",
-            "pendiente", "Agencia Ficticia Palma",
+            "pendiente", "Remesas Palma Express",
         ),
         (
             "DS-0010", "Chicago, Illinois", "Colombia", "COP",
             135, 4050.0, 526500.00, 5.00, "2026-11-28", "2026-12-03",
-            "pendiente", "Agencia Ficticia Estrella",
+            "pendiente", "Agencia de Remesas La Estrella",
         ),
         (
             "DS-0011", "Dallas, Texas", "Mexico", "MXN",
             220, 19.645526, 3216.67, 5.99, "2026-11-29", "2026-12-04",
-            "entregado", "Agencia Ficticia Aurora",
+            "entregado", "Casa de Envíos Aurora",
         ),
         (
             "DS-0012", "Atlanta, Georgia", "Guatemala", "GTQ",
             75, 7.653669, 529.46, 4.99, "2026-11-29", "2026-12-04",
-            "pendiente", "Agencia Ficticia Roble",
+            "pendiente", "Remesas Roble y Asociados",
         ),
         (
             "DS-0013", "Nueva York, Nueva York", "Mexico", "MXN",
             500, 19.645526, 9667.88, 6.50, "2026-11-30", "2026-12-05",
-            "entregado", "Agencia Ficticia Nube",
+            "entregado", "Envíos Brisa Latina",
         ),
         (
             "DS-0014", "Denver, Colorado", "Colombia", "COP",
             180, 3511.605373, 617240.14, 5.50, "2026-11-30", "2026-12-06",
-            "pendiente", "Agencia Ficticia Brisa",
+            "pendiente", "Centro de Remesas Denver",
         ),
         (
             "DS-0015", "Orlando, Florida", "Republica Dominicana", "DOP",
             65, 60.522289, 3626.34, 4.99, "2026-12-01", "2026-12-07",
-            "pendiente", "Agencia Ficticia Laguna",
+            "pendiente", "Envíos Laguna Azul",
         ),
     )
 
@@ -954,6 +1017,7 @@ def inicializar_bd(
     try:
         with conexion:
             _crear_esquema(conexion)
+            _migrar_nombres_agencias_demo(conexion)
             if incluir_datos_ejemplo:
                 _sembrar_datos_ejemplo(conexion)
     finally:
